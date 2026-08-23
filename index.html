@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Vérnyomás Napló</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#0056b3">
+</head>
+<body>
+    <div class="app-container">
+
+
+        <main id="main-view">
+            <form id="bp-form">
+                <div class="form-group">
+                    <label for="systolic">Felső érték (Sys)</label>
+                    <input type="number" id="systolic" placeholder="pl. 120" required inputmode="numeric">
+                </div>
+
+                <div class="form-group">
+                    <label for="diastolic">Alsó érték (Dia)</label>
+                    <input type="number" id="diastolic" placeholder="pl. 80" required inputmode="numeric">
+                </div>
+
+                <div class="form-group">
+                    <label for="pulse">Pulzus</label>
+                    <input type="number" id="pulse" placeholder="pl. 70" required inputmode="numeric">
+                </div>
+
+                <div class="form-group">
+                    <label for="datetime">Dátum és Idő</label>
+                    <input type="datetime-local" id="datetime">
+                </div>
+
+                <div class="form-group">
+                    <label for="note">Megjegyzés</label>
+                    <input type="text" id="note" placeholder="Opcionális...">
+                </div>
+
+                <div class="button-group">
+                    <button type="button" id="btn-show-list" class="btn btn-secondary btn-large">Korábbiak</button>
+                    <button type="submit" class="btn btn-primary btn-large">Mentés</button>
+                </div>
+            </form>
+        </main>
+
+        <section id="list-view" class="hidden">
+            <div class="list-header">
+                <h2>Korábbi mérések</h2>
+                <button type="button" id="btn-back" class="btn btn-secondary">VISSZA</button>
+            </div>
+            <div id="records-list">
+                <!-- Records will be injected here -->
+            </div>
+        </section>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js').catch(() => {});
+        }
+    </script>
+</body>
+</html>
