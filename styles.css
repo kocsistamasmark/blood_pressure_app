@@ -37,10 +37,9 @@ body {
 }
 
 header {
-    text-align: center;
-    margin-bottom: 25px;
-    border-bottom: 3px solid var(--primary-color);
-    padding-bottom: 15px;
+    margin-bottom: 15px;
+    border-bottom: 2px solid var(--border-color);
+    padding-bottom: 10px;
 }
 
 h1 {
@@ -233,7 +232,7 @@ small {
 }
 
 /* Header layout & Settings icon */
-.header-top {
+.header-bar {
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -259,7 +258,7 @@ small {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    margin-top: 8px;
+    margin-top: 0;
     padding: 6px 14px;
     border-radius: 20px;
     font-size: 0.95rem;
