@@ -12,6 +12,37 @@ document.addEventListener('DOMContentLoaded', () => {
     const listView = document.getElementById('list-view');
     const recordsList = document.getElementById('records-list');
 
+    // Settings & Guide Elements
+    const btnSettings = document.getElementById('btn-settings');
+    const btnCloseSettings = document.getElementById('btn-close-settings');
+    const modalSettings = document.getElementById('modal-settings');
+    const sheetUrlInput = document.getElementById('sheet-url');
+    const btnSaveSettings = document.getElementById('btn-save-settings');
+    const btnTestConnection = document.getElementById('btn-test-connection');
+    const settingsMsg = document.getElementById('settings-msg');
+    
+    const btnOpenGuide = document.getElementById('btn-open-guide');
+    const btnCloseGuide = document.getElementById('btn-close-guide');
+    const modalGuide = document.getElementById('modal-guide');
+    const btnCopyCode = document.getElementById('btn-copy-code');
+    const scriptCodeText = document.getElementById('script-code-text');
+
+    const syncBadge = document.getElementById('sync-badge');
+    const syncStatusText = document.getElementById('sync-status-text');
+    const btnSyncNow = document.getElementById('btn-sync-now');
+
+    const STORAGE_KEY = 'bloodPressureRecords';
+    const URL_STORAGE_KEY = 'googleSheetUrl';
+
+    function getSheetUrl() {
+        return localStorage.getItem(URL_STORAGE_KEY) || '';
+    }
+
+    function setSheetUrl(url) {
+        localStorage.setItem(URL_STORAGE_KEY, url.trim());
+        updateSyncBadgeStatus();
+    }
+
     function setCurrentTime() {
         const now = new Date();
         now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -20,8 +51,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Set time on load
     setCurrentTime();
-
-    const STORAGE_KEY = 'bloodPressureRecords';
 
     // Get records from LocalStorage
     function getRecords() {
@@ -32,6 +61,27 @@ document.addEventListener('DOMContentLoaded', () => {
     // Save records to LocalStorage
     function saveRecords(records) {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(records));
+    }
+
+    // Update Sync Status Badge
+    function updateSyncBadgeStatus(statusState = null) {
+        const url = getSheetUrl();
+        if (!url) {
+            syncBadge.className = 'sync-badge badge-offline';
+            syncStatusText.textContent = 'Helyi mentés (Nincs táblázat)';
+            return;
+        }
+
+        if (statusState === 'syncing') {
+            syncBadge.className = 'sync-badge badge-syncing';
+            syncStatusText.textContent = 'Szinkronizálás...';
+        } else if (statusState === 'error') {
+            syncBadge.className = 'sync-badge badge-offline';
+            syncStatusText.textContent = 'Kapcsolódási hiba';
+        } else {
+            syncBadge.className = 'sync-badge badge-connected';
+            syncStatusText.textContent = 'Google Táblázat csatlakoztatva';
+        }
     }
 
     // Format Date to readable string
@@ -46,8 +96,106 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
+    // Send single record to Google Sheet
+    async function sendRecordToSheet(record) {
+        const url = getSheetUrl();
+        if (!url) return;
+
+        updateSyncBadgeStatus('syncing');
+        try {
+            await fetch(url, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain' },
+                body: JSON.stringify({ action: 'add', record: record })
+            });
+            updateSyncBadgeStatus();
+        } catch (err) {
+            console.error('Sheet send error:', err);
+            updateSyncBadgeStatus('error');
+        }
+    }
+
+    // Delete record from Google Sheet
+    async function deleteRecordFromSheet(recordId) {
+        const url = getSheetUrl();
+        if (!url) return;
+
+        updateSyncBadgeStatus('syncing');
+        try {
+            await fetch(url, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain' },
+                body: JSON.stringify({ action: 'delete', id: recordId })
+            });
+            updateSyncBadgeStatus();
+        } catch (err) {
+            console.error('Sheet delete error:', err);
+            updateSyncBadgeStatus('error');
+        }
+    }
+
+    // Full Sync (Upload local, download missing remote)
+    async function fullSyncWithSheet() {
+        const url = getSheetUrl();
+        if (!url) {
+            alert('Adj meg egy Google Web App URL-t a beállításokban!');
+            return;
+        }
+
+        updateSyncBadgeStatus('syncing');
+
+        try {
+            const localRecords = getRecords();
+
+            // First send local records to sheet
+            await fetch(url, {
+                method: 'POST',
+                mode: 'no-cors',
+                headers: { 'Content-Type': 'text/plain' },
+                body: JSON.stringify({ action: 'sync_all', records: localRecords })
+            });
+
+            // Fetch from sheet via doGet
+            const res = await fetch(url);
+            if (res.ok) {
+                const data = await res.json();
+                if (data.status === 'success' && Array.isArray(data.records)) {
+                    // Merge remote and local records by ID
+                    const recordMap = new Map();
+                    localRecords.forEach(r => recordMap.set(r.id.toString(), r));
+                    data.records.forEach(r => {
+                        if (r.id) {
+                            recordMap.set(r.id.toString(), {
+                                id: r.id.toString(),
+                                datetime: r.datetime,
+                                systolic: r.systolic,
+                                diastolic: r.diastolic,
+                                pulse: r.pulse,
+                                note: r.note || ''
+                            });
+                        }
+                    });
+
+                    const merged = Array.from(recordMap.values());
+                    merged.sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
+                    saveRecords(merged);
+                    renderList();
+                }
+            }
+
+            updateSyncBadgeStatus();
+            alert('Szinkronizálás sikeres!');
+        } catch (err) {
+            console.error('Full sync error:', err);
+            updateSyncBadgeStatus('error');
+            alert('A szinkronizálás nem sikerült. Ellenőrizd a kapcsolatot és a beállított URL-t.');
+        }
+    }
+
     // Handle form submit
-    form.addEventListener('submit', (e) => {
+    form.addEventListener('submit', async (e) => {
         e.preventDefault();
 
         const sys = systolicInput.value;
@@ -56,14 +204,10 @@ document.addEventListener('DOMContentLoaded', () => {
         let dt = datetimeInput.value;
         const note = noteInput.value;
 
-        // Auto-fill current date if empty
         if (!dt) {
             const now = new Date();
-            // Format to YYYY-MM-DDTHH:mm to fit datetime-local format logic if needed
-            // But we can just use ISO string for storage
             dt = now.toISOString();
         } else {
-            // Keep the provided local time as ISO
             dt = new Date(dt).toISOString();
         }
 
@@ -78,7 +222,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const records = getRecords();
         records.push(newRecord);
-        // Sort descending by date
         records.sort((a, b) => new Date(b.datetime) - new Date(a.datetime));
         saveRecords(records);
 
@@ -86,7 +229,9 @@ document.addEventListener('DOMContentLoaded', () => {
         form.reset();
         setCurrentTime();
         
-        // Show success
+        // Save online async
+        sendRecordToSheet(newRecord);
+
         alert('Mérés sikeresen mentve!');
     });
 
@@ -141,10 +286,92 @@ document.addEventListener('DOMContentLoaded', () => {
                     records = records.filter(r => r.id !== id);
                     saveRecords(records);
                     renderList();
+                    deleteRecordFromSheet(id);
                 }
             });
         });
     }
+
+    // Modal Control & Settings Handlers
+    function showModal(modal) { modal.classList.remove('hidden'); }
+    function hideModal(modal) { modal.classList.add('hidden'); }
+
+    btnSettings.addEventListener('click', () => {
+        sheetUrlInput.value = getSheetUrl();
+        settingsMsg.className = 'settings-msg hidden';
+        showModal(modalSettings);
+    });
+
+    syncBadge.addEventListener('click', () => {
+        sheetUrlInput.value = getSheetUrl();
+        settingsMsg.className = 'settings-msg hidden';
+        showModal(modalSettings);
+    });
+
+    btnCloseSettings.addEventListener('click', () => hideModal(modalSettings));
+
+    btnSaveSettings.addEventListener('click', () => {
+        const url = sheetUrlInput.value.trim();
+        setSheetUrl(url);
+        settingsMsg.textContent = 'Beállítások elmentve!';
+        settingsMsg.className = 'settings-msg success';
+        if (url) {
+            fullSyncWithSheet();
+        }
+    });
+
+    btnTestConnection.addEventListener('click', async () => {
+        const url = sheetUrlInput.value.trim();
+        if (!url) {
+            settingsMsg.textContent = 'Kérlek adj meg egy URL-t!';
+            settingsMsg.className = 'settings-msg error';
+            return;
+        }
+
+        settingsMsg.textContent = 'Tesztelés...';
+        settingsMsg.className = 'settings-msg';
+
+        try {
+            const res = await fetch(url);
+            const data = await res.json();
+            if (data.status === 'success') {
+                settingsMsg.textContent = '✅ Sikeres kapcsolat a Google Táblázattal!';
+                settingsMsg.className = 'settings-msg success';
+            } else {
+                settingsMsg.textContent = '⚠️ Nem sikerült a kapcsolódás: ' + (data.message || 'Ismeretlen hiba');
+                settingsMsg.className = 'settings-msg error';
+            }
+        } catch (err) {
+            settingsMsg.textContent = '❌ Kapcsolódási hiba! Ellenőrizd a közreadási beállításokat.';
+            settingsMsg.className = 'settings-msg error';
+        }
+    });
+
+    btnOpenGuide.addEventListener('click', () => {
+        hideModal(modalSettings);
+        showModal(modalGuide);
+    });
+
+    btnCloseGuide.addEventListener('click', () => hideModal(modalGuide));
+
+    btnCopyCode.addEventListener('click', () => {
+        const code = scriptCodeText.textContent;
+        navigator.clipboard.writeText(code).then(() => {
+            btnCopyCode.textContent = '✅ Másolva!';
+            setTimeout(() => { btnCopyCode.textContent = '📋 Kód Másolása'; }, 2000);
+        }).catch(err => {
+            alert('A másolás nem sikerült, próbáld meg manuálisan!');
+        });
+    });
+
+    btnSyncNow.addEventListener('click', () => fullSyncWithSheet());
+
+    // Close modal on click outside
+    [modalSettings, modalGuide].forEach(modal => {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) hideModal(modal);
+        });
+    });
 
     // Navigation
     btnShowList.addEventListener('click', () => {
@@ -157,4 +384,11 @@ document.addEventListener('DOMContentLoaded', () => {
         listView.classList.add('hidden');
         mainView.classList.remove('hidden');
     });
+
+    // Init sync status
+    updateSyncBadgeStatus();
+    if (getSheetUrl()) {
+        fullSyncWithSheet();
+    }
 });
+

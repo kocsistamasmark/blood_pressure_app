@@ -10,7 +10,15 @@
 </head>
 <body>
     <div class="app-container">
-
+        <header>
+            <div class="header-top">
+                <h1>Vérnyomás Napló</h1>
+                <button type="button" id="btn-settings" class="btn-icon" title="Google Táblázat Beállítások">⚙️</button>
+            </div>
+            <div id="sync-badge" class="sync-badge badge-offline" title="Kattints a beállításokhoz">
+                <span class="badge-dot"></span> <span id="sync-status-text">Helyi mentés</span>
+            </div>
+        </header>
 
         <main id="main-view">
             <form id="bp-form">
@@ -49,12 +57,141 @@
         <section id="list-view" class="hidden">
             <div class="list-header">
                 <h2>Korábbi mérések</h2>
-                <button type="button" id="btn-back" class="btn btn-secondary">VISSZA</button>
+                <div class="list-actions">
+                    <button type="button" id="btn-sync-now" class="btn btn-sync" title="Kézi szinkronizálás">🔄 Sync</button>
+                    <button type="button" id="btn-back" class="btn btn-secondary">VISSZA</button>
+                </div>
             </div>
             <div id="records-list">
                 <!-- Records will be injected here -->
             </div>
         </section>
+
+        <!-- Settings Modal -->
+        <div id="modal-settings" class="modal-overlay hidden">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h3>Google Táblázat Mentés</h3>
+                    <button type="button" class="btn-close-modal" id="btn-close-settings">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <p class="modal-desc">Mentsd adataidat saját Google Táblázatodba online, hogy bármelyik eszközödről elérd!</p>
+                    
+                    <div class="form-group">
+                        <label for="sheet-url">Google Web App URL</label>
+                        <input type="url" id="sheet-url" placeholder="https://script.google.com/macros/s/.../exec">
+                    </div>
+
+                    <div class="modal-buttons">
+                        <button type="button" id="btn-save-settings" class="btn btn-primary">Mentés</button>
+                        <button type="button" id="btn-test-connection" class="btn btn-secondary">Tesztelés</button>
+                    </div>
+
+                    <div id="settings-msg" class="settings-msg hidden"></div>
+
+                    <hr class="modal-divider">
+
+                    <button type="button" id="btn-open-guide" class="btn btn-outline">📖 Útmutató (Google Táblázat beállítása)</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Guide Modal -->
+        <div id="modal-guide" class="modal-overlay hidden">
+            <div class="modal-content modal-large">
+                <div class="modal-header">
+                    <h3>Google Táblázat beállítása</h3>
+                    <button type="button" class="btn-close-modal" id="btn-close-guide">&times;</button>
+                </div>
+                <div class="modal-body guide-body">
+                    <ol class="guide-steps">
+                        <li>Nyiss meg egy új Google Táblázatot: <a href="https://sheets.new" target="_blank" rel="noopener">sheets.new</a></li>
+                        <li>Kattints a menüben: <strong>Bővítmények &rarr; Apps Script</strong></li>
+                        <li>Töröld ki a meglévő kódot, és másold be az alábbi scriptet:</li>
+                    </ol>
+
+                    <div class="code-box-container">
+                        <button type="button" id="btn-copy-code" class="btn btn-copy">📋 Kód Másolása</button>
+                        <pre><code id="script-code-text">function doPost(e) {
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    if (sheet.getLastRow() === 0) {
+      sheet.appendRow(["ID", "Dátum", "Sys", "Dia", "Pulzus", "Megjegyzés"]);
+    }
+    var data = JSON.parse(e.postData.contents);
+    if (data.action === "add") {
+      var r = data.record;
+      sheet.appendRow([r.id, r.datetime, r.systolic, r.diastolic, r.pulse, r.note || ""]);
+      return ContentService.createTextOutput(JSON.stringify({status:"success"})).setMimeType(ContentService.MimeType.JSON);
+    } else if (data.action === "delete") {
+      var rows = sheet.getDataRange().getValues();
+      for (var i = 1; i < rows.length; i++) {
+        if (rows[i][0].toString() === data.id.toString()) {
+          sheet.deleteRow(i + 1);
+          break;
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({status:"success"})).setMimeType(ContentService.MimeType.JSON);
+    } else if (data.action === "sync_all") {
+      var records = data.records || [];
+      var existing = sheet.getDataRange().getValues();
+      var existingIds = {};
+      for (var k = 1; k < existing.length; k++) {
+        existingIds[existing[k][0].toString()] = true;
+      }
+      for (var j = 0; j < records.length; j++) {
+        var rec = records[j];
+        if (!existingIds[rec.id.toString()]) {
+          sheet.appendRow([rec.id, rec.datetime, rec.systolic, rec.diastolic, rec.pulse, rec.note || ""]);
+        }
+      }
+      return ContentService.createTextOutput(JSON.stringify({status:"success"})).setMimeType(ContentService.MimeType.JSON);
+    }
+  } catch(err) {
+    return ContentService.createTextOutput(JSON.stringify({status:"error", message:err.toString()})).setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+function doGet(e) {
+  try {
+    var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+    var rows = sheet.getDataRange().getValues();
+    var records = [];
+    for (var i = 1; i < rows.length; i++) {
+      if (rows[i][0]) {
+        records.push({
+          id: rows[i][0].toString(),
+          datetime: rows[i][1],
+          systolic: rows[i][2],
+          diastolic: rows[i][3],
+          pulse: rows[i][4],
+          note: rows[i][5] || ""
+        });
+      }
+    }
+    return ContentService.createTextOutput(JSON.stringify({status:"success", records:records})).setMimeType(ContentService.MimeType.JSON);
+  } catch(err) {
+    return ContentService.createTextOutput(JSON.stringify({status:"error", message:err.toString()})).setMimeType(ContentService.MimeType.JSON);
+  }
+}</code></pre>
+                    </div>
+
+                    <ol class="guide-steps" start="4">
+                        <li>Kattints a jobb felső sarokban a <strong>Közreadás (Deploy) &rarr; Új közreadás (New deployment)</strong> gombra.</li>
+                        <li>Válaszd a fogaskerék ikonra kattintva: <strong>Webalkalmazás (Web app)</strong>.</li>
+                        <li>Beállítások:
+                            <ul>
+                                <li>Végrehajtás mint (Execute as): <strong>Én (Me)</strong></li>
+                                <li>Ki férhet hozzá (Who has access): <strong>Bárki (Anyone)</strong></li>
+                            </ul>
+                        </li>
+                        <li>Kattints a <strong>Közreadás (Deploy)</strong> gombra (add meg az engedélyeket, ha kéri).</li>
+                        <li>Másold ki a kapott <strong>Webalkalmazás URL-t</strong> (Web App URL), és illeszd be a Beállítások menüben!</li>
+                    </ol>
+                </div>
+            </div>
+        </div>
+
     </div>
 
     <script src="app.js"></script>
